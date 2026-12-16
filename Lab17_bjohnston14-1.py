@@ -20,40 +20,53 @@ STORY_LIMIT = 30
 TIMEOUT = 10
 
 
+def fetch_top_story_ids(session):
+    """Return the first 30 IDs from the Hacker News top stories feed."""
+    response = session.get(f"{API_URL}/topstories.json", timeout=TIMEOUT)
+    print(f"Status code: {response.status_code}")
+    response.raise_for_status()
+    story_ids = response.json()
+
+    if not isinstance(story_ids, list):
+        raise ValueError("The API did not return a list of story IDs.")
+
+    return story_ids[:STORY_LIMIT]
+
+
+def fetch_stories(session, story_ids):
+    """Collect story titles, discussion links, and comment counts."""
+    stories = []
+    for story_id in story_ids:
+        try:
+            response = session.get(f"{API_URL}/item/{story_id}.json", timeout=TIMEOUT)
+            response.raise_for_status()
+            story = response.json()
+        except requests.RequestException as error:
+            print(f"Could not load story {story_id}: {error}", file=sys.stderr)
+            continue
+
+        if not isinstance(story, dict) or not story.get("title"):
+            continue
+
+        stories.append({
+            "title": story["title"],
+            "discussion": f"https://news.ycombinator.com/item?id={story_id}",
+            "comments": story.get("descendants", 0) or 0,
+        })
+
+    return stories
+
+
 def main():
-    """Print the comment counts for stories from the Hacker News API."""
+    """Print the top stories in descending order by comment count."""
     with requests.Session() as session:
         try:
-            response = session.get(f"{API_URL}/topstories.json", timeout=TIMEOUT)
-            print(f"Status code: {response.status_code}")
-            response.raise_for_status()
-            story_ids = response.json()
-        except requests.RequestException as error:
+            story_ids = fetch_top_story_ids(session)
+        except (requests.RequestException, ValueError) as error:
             print(f"Could not load top stories: {error}", file=sys.stderr)
             return 1
 
-        if not isinstance(story_ids, list):
-            print("The API did not return a list of story IDs.", file=sys.stderr)
-            return 1
-
-        stories = []
-        for story_id in story_ids[:STORY_LIMIT]:
-            try:
-                response = session.get(f"{API_URL}/item/{story_id}.json", timeout=TIMEOUT)
-                response.raise_for_status()
-                story = response.json()
-            except requests.RequestException as error:
-                print(f"Could not load story {story_id}: {error}", file=sys.stderr)
-                continue
-
-            if not isinstance(story, dict) or not story.get("title"):
-                continue
-
-            stories.append({
-                "title": story["title"],
-                "discussion": f"https://news.ycombinator.com/item?id={story_id}",
-                "comments": story.get("descendants", 0) or 0,
-            })
+        stories = fetch_stories(session, story_ids)
 
     stories.sort(key=itemgetter("comments"), reverse=True)
     for story in stories:
