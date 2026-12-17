@@ -10,6 +10,7 @@ Date: 2026-12-16
 """
 
 import sys
+from html import unescape
 from operator import itemgetter
 
 import requests
@@ -37,21 +38,30 @@ def fetch_stories(session, story_ids):
     """Collect story titles, discussion links, and comment counts."""
     stories = []
     for story_id in story_ids:
+        item_url = f"{API_URL}/item/{story_id}.json"
         try:
-            response = session.get(f"{API_URL}/item/{story_id}.json", timeout=TIMEOUT)
+            response = session.get(item_url, timeout=TIMEOUT)
             response.raise_for_status()
             story = response.json()
         except requests.RequestException as error:
             print(f"Could not load story {story_id}: {error}", file=sys.stderr)
             continue
 
-        if not isinstance(story, dict) or not story.get("title"):
+        if not isinstance(story, dict):
             continue
 
+        title = story.get("title")
+        if not isinstance(title, str) or not title.strip():
+            continue
+
+        comment_count = story.get("descendants", 0)
+        if type(comment_count) is not int or comment_count < 0:
+            comment_count = 0
+
         stories.append({
-            "title": story["title"],
+            "title": unescape(title).strip(),
             "discussion": f"https://news.ycombinator.com/item?id={story_id}",
-            "comments": story.get("descendants", 0) or 0,
+            "comments": comment_count,
         })
 
     return stories
